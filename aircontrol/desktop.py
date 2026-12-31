@@ -1,0 +1,55 @@
+"""macOS command adapter, loaded only for desktop-control sessions."""
+import ctypes
+import subprocess
+
+from .controller import Command
+
+
+class MacDesktop:
+    def __init__(self):
+        import pyautogui
+        accessibility = ctypes.CDLL(
+            "/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices"
+        )
+        is_trusted = accessibility.AXIsProcessTrusted
+        is_trusted.argtypes = []
+        is_trusted.restype = ctypes.c_bool
+        if not is_trusted():
+            raise RuntimeError(
+                "Grant Accessibility access to the app launching Python in "
+                "System Settings > Privacy & Security > Accessibility, then relaunch."
+            )
+        self.mouse = pyautogui
+        self.mouse.FAILSAFE = True
+        self.mouse.PAUSE = 0.01
+        self.screen = tuple(self.mouse.size())
+
+    def execute(self, command: Command) -> int | None:
+        # Volume uses osascript, so check the same fail-safe before that path.
+        self.mouse.failSafeCheck()
+        match command.name:
+            case "move":
+                self.mouse.moveTo(*command.values)
+            case "left_click" | "right_click":
+                self.mouse.click(button=command.name.split("_")[0])
+            case "scroll":
+                self.mouse.scroll(*command.values)
+            case "switch_app":
+                keys = ("command", "tab") if command.values[0] > 0 else ("command", "shift", "tab")
+                self.mouse.hotkey(*keys)
+            case "read_volume":
+                return int(self._volume_script("output volume of (get volume settings)"))
+            case "volume":
+                self._volume_script(f"set volume output volume {command.values[0]}")
+        return None
+
+    @staticmethod
+    def _volume_script(script: str) -> str:
+        result = subprocess.run(
+            ["/usr/bin/osascript", "-e", script],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=1,
+        )
+        return result.stdout.strip()
