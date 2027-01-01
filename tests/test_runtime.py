@@ -60,3 +60,18 @@ class RuntimeTests(TestCase):
             with self.assertRaises(RuntimeError):
                 desktop.execute(Command("volume", (55,)))
             self.assertEqual(script.call_count, 2)
+
+    def test_native_scroll_posts_pixel_deltas_at_cursor(self):
+        desktop = MacDesktop.__new__(MacDesktop)
+        desktop.mouse = MagicMock()
+        desktop.mouse.position.return_value = (205, 240)
+        desktop.quartz = MagicMock()
+        quartz = desktop.quartz
+        event = quartz.CGEventCreateScrollWheelEvent2.return_value
+        desktop.execute(Command("scroll_pixels", (12, -8)))
+        desktop.mouse.failSafeCheck.assert_called_once()
+        quartz.CGEventCreateScrollWheelEvent2.assert_called_once_with(
+            None, quartz.kCGScrollEventUnitPixel, 2, -8, -12, 0
+        )
+        quartz.CGEventSetLocation.assert_called_once_with(event, (205, 240))
+        quartz.CGEventPost.assert_called_once_with(quartz.kCGHIDEventTap, event)

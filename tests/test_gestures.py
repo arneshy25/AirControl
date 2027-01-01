@@ -1,6 +1,6 @@
 from unittest import TestCase
 
-from aircontrol.gestures import Debouncer, Smoother, classify, pinch_ratio, screen_point
+from aircontrol.gestures import CursorSmoother, Debouncer, Smoother, classify, pinch_ratio, screen_point
 
 
 def hand(*extended, offset=(0.0, 0.0), pinch=None):
@@ -34,6 +34,14 @@ class GestureTests(TestCase):
     def test_mapping(self):
         self.assertEqual(screen_point((0, 0), 100, 200), (0, 0))
         self.assertEqual(screen_point((1, 1), 100, 200), (99, 199))
+
+    def test_cursor_smoothing_dampens_jitter_but_follows_fast_motion(self):
+        cursor = CursorSmoother(0.25)
+        cursor.update((0.5, 0.5), 0)
+        jitter_x, _ = cursor.update((0.506, 0.5), 1 / 30)
+        fast_x, _ = cursor.update((0.72, 0.5), 2 / 30)
+        self.assertAlmostEqual(jitter_x, 0.5015)
+        self.assertGreater(fast_x, 0.65)
 
     def test_fist(self):
         self.assertEqual(classify([(0, 0)] * 21), "pause")

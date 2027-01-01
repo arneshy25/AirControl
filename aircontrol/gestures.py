@@ -66,16 +66,46 @@ class Smoother:
     alpha: float = 0.25
     value: Point | None = None
 
-    def update(self, point: Point) -> Point:
+    def update(self, point: Point, alpha: float | None = None) -> Point:
         if self.value is None:
             self.value = point
         else:
             x, y = self.value
-            self.value = (x + self.alpha * (point[0] - x), y + self.alpha * (point[1] - y))
+            gain = self.alpha if alpha is None else alpha
+            self.value = (x + gain * (point[0] - x), y + gain * (point[1] - y))
         return self.value
 
     def reset(self) -> None:
         self.value = None
+
+
+class CursorSmoother:
+    """Use stronger filtering at rest and less during deliberate movement."""
+
+    def __init__(self, alpha: float):
+        self.filter = Smoother(alpha)
+        self.pause()
+
+    def pause(self) -> None:
+        self.previous: tuple[Point, float] | None = None
+        self.speed = 0.0
+
+    def reset(self) -> None:
+        self.filter.reset()
+        self.pause()
+
+    def update(self, point: Point, now: float) -> Point:
+        elapsed = 1 / 30
+        if self.previous is not None:
+            last_point, last_time = self.previous
+            elapsed = min(1 / 15, max(1 / 120, now - last_time))
+            velocity = distance(last_point, point) / elapsed
+            self.speed += (1 - 0.5 ** (elapsed * 30)) * (velocity - self.speed)
+        self.previous = point, now
+        motion = min(1.0, max(0.0, (self.speed - 0.18) / 1.4))
+        base = self.filter.alpha
+        gain = base + (1 - base) * 0.75 * motion
+        return self.filter.update(point, 1 - (1 - gain) ** (elapsed * 30))
 
 
 def screen_point(p: Point, width: int, height: int, margin: float = 0.15) -> tuple[int, int]:

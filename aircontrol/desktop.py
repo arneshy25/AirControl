@@ -8,6 +8,8 @@ from .controller import Command
 class MacDesktop:
     def __init__(self):
         import pyautogui
+        import Quartz
+
         accessibility = ctypes.CDLL(
             "/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices"
         )
@@ -17,23 +19,35 @@ class MacDesktop:
         if not is_trusted():
             raise RuntimeError(
                 "Grant Accessibility access to the app launching Python in "
-                "System Settings > Privacy & Security > Accessibility, then relaunch."
+                "System Settings > Privacy & Security. Look for Accessibility, Device Control "
+                "and Data Access, or System & App Protection Override, then relaunch."
             )
         self.mouse = pyautogui
+        self.quartz = Quartz
         self.mouse.FAILSAFE = True
         self.mouse.PAUSE = 0.01
         self.screen = tuple(self.mouse.size())
 
     def execute(self, command: Command) -> int | None:
-        # Volume uses osascript, so check the same fail-safe before that path.
+        # Check the fail-safe for native events as well as PyAutoGUI commands.
         self.mouse.failSafeCheck()
         match command.name:
             case "move":
-                self.mouse.moveTo(*command.values)
+                self.mouse.moveTo(*command.values, _pause=False)
             case "left_click" | "right_click":
                 self.mouse.click(button=command.name.split("_")[0])
             case "scroll":
                 self.mouse.scroll(*command.values)
+            case "scroll_pixels":
+                horizontal, vertical = command.values
+                quartz = self.quartz
+                event = quartz.CGEventCreateScrollWheelEvent2(
+                    None, quartz.kCGScrollEventUnitPixel, 2, vertical, -horizontal, 0
+                )
+                if event is None:
+                    raise RuntimeError("Could not create a macOS scroll event.")
+                quartz.CGEventSetLocation(event, tuple(self.mouse.position()))
+                quartz.CGEventPost(quartz.kCGHIDEventTap, event)
             case "switch_app":
                 keys = ("command", "tab") if command.values[0] > 0 else ("command", "shift", "tab")
                 self.mouse.hotkey(*keys)

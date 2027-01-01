@@ -23,7 +23,7 @@ def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--control", action="store_true", help="Enable arming with A (macOS)")
     parser.add_argument("--camera", type=int, default=0, help="OpenCV camera index (default: 0)")
-    parser.add_argument("--smoothing", type=float, default=0.25, help="EMA alpha, (0, 1]")
+    parser.add_argument("--smoothing", type=float, default=0.25, help="Base pointer responsiveness, (0, 1]")
     parser.add_argument("--sensitivity", type=float, default=1, help="Cursor and scroll gain, 0.5–2")
     parser.add_argument("--debounce", type=int, default=3, help="Consecutive frames, 1–10")
     args = parser.parse_args(argv)
@@ -63,7 +63,12 @@ def draw_preview(cv, frame, controller, fps, status, control_enabled):
     cv.putText(frame, stats, (width - stats_width - 14, 31), font, 0.55 * scale, muted, 1)
     debounce = controller.debounce
     pose = LABELS[controller.raw]
-    if controller.raw not in ("no hand", "pause"):
+    if controller.index_pinch is not None and controller.raw == "left_click":
+        if controller.index_pinch.scrolling:
+            pose = "Pinch scroll - move hand, release to stop"
+        else:
+            pose = "Pinch - release to click or hold to scroll"
+    elif controller.raw not in ("no hand", "pause"):
         pose += f"  [{debounce.count}/{debounce.frames} frames]"
     cv.putText(frame, pose, (14, 82), font, 0.45 * scale, text, 1, cv.LINE_AA)
     keys = "A  Arm/disarm    V  Mode    Q  Quit" if control_enabled else "V  Mode    Q  Quit"

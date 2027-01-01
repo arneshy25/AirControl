@@ -41,12 +41,69 @@ class ControllerTests(TestCase):
     def test_click_requires_confirmed_release(self):
         self.arm()
         pinch = hand(12, pinch=8)
-        self.assertEqual(self.frame(pinch, count=6), [Command("left_click")])
+        self.assertEqual(self.frame(pinch, count=3), [])
         self.frame(hand(8), count=2)
-        self.assertEqual(self.frame(pinch, count=5), [])
-        self.frame(hand(8), count=3)
-        self.assertEqual(self.frame(pinch, count=3), [Command("left_click")])
+        self.assertEqual(self.frame(pinch), [])
+        self.assertEqual(self.frame(hand(8), count=3), [Command("left_click")])
+        self.assertEqual(self.frame(pinch, count=3), [])
         self.assertEqual(self.frame(hand(8, pinch=12), count=3), [Command("right_click")])
+
+    def test_held_pinch_scrolls_vertically_without_clicking(self):
+        self.arm()
+        pinch = hand(12, pinch=8)
+        self.assertEqual(self.frame(pinch, count=3), [])
+        self.assertEqual(self.frame(pinch, delay=0.26), [])
+        self.assertTrue(self.controller.index_pinch.scrolling)
+        jitter = hand(12, pinch=8, offset=(0.003, -0.003))
+        self.assertEqual(self.frame(jitter, count=3), [])
+        up = hand(12, pinch=8, offset=(0.025, -0.08))
+        events = self.frame(up, count=4)
+        self.assertTrue(events)
+        self.assertTrue(all(event.name == "scroll_pixels" and event.values[0] == 0
+                            and event.values[1] > 0 for event in events))
+        settling = self.frame(up, count=6)
+        self.assertLessEqual(sum(event.values[1] for event in settling), 8)
+        self.assertEqual(self.frame(up, count=10), [])
+        down = hand(12, pinch=8, offset=(0.025, 0.07))
+        self.assertLess(self.frame(down)[0].values[1], 0)
+        self.assertEqual(self.frame(hand(12), count=4), [])
+
+    def test_held_pinch_scrolls_horizontally_and_ignores_vertical_drift(self):
+        self.arm()
+        pinch = hand(12, pinch=8)
+        self.frame(pinch, count=3)
+        self.frame(pinch, delay=0.26)
+        right = self.frame(hand(12, pinch=8, offset=(0.08, 0.02)))[0]
+        left = self.frame(hand(12, pinch=8, offset=(-0.08, 0.12)))[0]
+        self.assertEqual(right.name, "scroll_pixels")
+        self.assertGreater(right.values[0], 0)
+        self.assertLess(left.values[0], 0)
+        self.assertEqual((right.values[1], left.values[1]), (0, 0))
+
+    def test_long_pinch_without_movement_does_not_click(self):
+        self.arm()
+        self.frame(hand(12, pinch=8), count=3)
+        self.assertEqual(self.frame(hand(12), count=4, delay=0.26), [])
+
+    def test_pinch_cancels_on_tracking_loss_or_fist(self):
+        for invalid in (None, hand()):
+            with self.subTest(tracking_lost=invalid is None):
+                self.arm()
+                self.frame(hand(12, pinch=8), count=3)
+                self.assertEqual(self.frame(invalid), [])
+                self.assertEqual(self.frame(hand(12), count=3), [])
+                self.assertIsNone(self.controller.index_pinch)
+
+    def test_cursor_eases_back_after_pinch(self):
+        self.arm()
+        before = self.frame(hand(8), count=3)[0].values[0]
+        pinch = hand(12, pinch=8)
+        self.frame(pinch, count=3)
+        self.frame(pinch, delay=0.26)
+        moved_hand = hand(8, offset=(0.3, 0))
+        after = self.frame(moved_hand, count=3)[0].values[0]
+        self.assertGreater(after, before)
+        self.assertLess(after - before, 18)
 
     def test_scroll_accumulates_and_reanchors(self):
         self.arm()
@@ -99,4 +156,4 @@ class ControllerTests(TestCase):
         self.controller.toggle_mode()
         self.controller.toggle_mode()
         self.assertEqual(self.frame(pinch, count=2), [])
-        self.assertEqual(self.frame(pinch), [Command("left_click")])
+        self.assertEqual(self.frame(hand(12), count=3), [])
